@@ -1,0 +1,22 @@
+{
+  "name": "video-conference-back",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "Nasvid Vafaei",
+  "type": "module",
+  "main": "app.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "nodemon app.js"
+  },
+  "dependencies": {
+    "@httptoolkit/httpolyglot": "^3.1.0",
+    "express": "^5.2.1",
+    "mediasoup": "^3.19.22",
+    "socket.io": "^4.8.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
