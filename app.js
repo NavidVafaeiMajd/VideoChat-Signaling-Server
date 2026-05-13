@@ -24,6 +24,8 @@ let worker;
 let router;
 let producerTransport;
 let consumerTransport;
+let producer;
+let consumer;
 
 const createWorker = async () => {
   const worker = await mediasoup.createWorker({
@@ -65,10 +67,12 @@ const mediaCodecs = [
   },
 ];
 
+
 io.on("connection", async (socket) => {
   console.log("connected:", socket.id);
 
-  router = await worker.createRouter({ mediaCodecs });
+    router = await worker.createRouter({ mediaCodecs });
+
 
   socket.on("getRouterRtpCapabilities", (callback) => {
     console.log(callback);
@@ -96,7 +100,7 @@ io.on("connection", async (socket) => {
     "transport-produce",
     async ({ kind, rtpParameters, appData }, callback) => {
       try {
-        const producer = await producerTransport.produce({
+        producer = await producerTransport.produce({
           kind,
           rtpParameters,
           appData,
@@ -118,6 +122,63 @@ io.on("connection", async (socket) => {
     },
   );
 
+socket.on("transport-recv-connect", async ({ dtlsParameters }) => {
+  await consumerTransport.connect({ dtlsParameters });
+});
+
+
+  socket.on("consume", async ({ rtpCapabilities }, callback) => {
+    try {
+      // check if the router can consume the specified producer
+      if (
+        router.canConsume({
+          producerId: producer.id,
+          rtpCapabilities,
+        })
+      ) {
+        // transport can now consume and return a consumer
+        consumer = await consumerTransport.consume({
+          producerId: producer.id,
+          rtpCapabilities,
+          paused: true,
+        });
+
+        consumer.on("transportclose", () => {
+          console.log("transport close from consumer");
+        });
+
+        consumer.on("producerclose", () => {
+          console.log("producer of consumer closed");
+        });
+
+        // from the consumer extract the following params
+        // to send back to the Client
+        const params = {
+          id: consumer.id,
+          producerId: producer.id,
+          kind: consumer.kind,
+          rtpParameters: consumer.rtpParameters,
+        };
+
+        // send the parameters to the client
+        callback({ params });
+      }
+    } catch (error) {
+      console.log(error.message);
+      callback({
+        params: {
+          error: error,
+        },
+      });
+    }
+  });
+
+    socket.on("consumer-resume", async () => {
+      console.log("consumer resume");
+      await consumer.resume();
+    });
+
+  
   socket.on("disconnect", () => {
     console.log("disconnected:", socket.id);
   });
@@ -128,7 +189,8 @@ const createWebRtcTransport = async (callback) => {
     const webRtcTransport_option = {
       listenIps: [
         {
-          ip: "127.0.0.1",
+          ip: "0.0.0.0",
+          announcedIp: "127.0.0.1"
         },
       ],
       enableUdp: true,
