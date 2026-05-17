@@ -27,6 +27,7 @@ let transports = []; // [ { socketId1, roomName1, transport, consumer }, ... ]
 let producers = []; // [ { socketId1, roomName1, producer, }, ... ]
 let consumers = []; // [ { socketId1, roomName1, consumer, }, ... ]
 
+
 const createWorker = async () => {
   const worker = await mediasoup.createWorker({
     rtcMinPort: 2000,
@@ -74,7 +75,6 @@ io.on("connection", async (socket) => {
   //codes of joining and create a new router
   ///////////////////
 
-  
   socket.on("joinRoom", async ({ roomName }, callback) => {
     const router1 = await createRoom(roomName, socket.id);
 
@@ -119,12 +119,10 @@ io.on("connection", async (socket) => {
     return router1;
   };
 
-
   //////////////////////////////////////
   ///create transport
   ///////////////////
-  
-  
+
   socket.on("createWebRtcTransport", async ({ consumer }, callback) => {
     const roomName = peers[socket.id].roomName;
     const router = rooms[roomName].router;
