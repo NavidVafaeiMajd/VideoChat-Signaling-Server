@@ -3,22 +3,33 @@ import { Server } from "socket.io";
 import * as httpolyglot from "@httptoolkit/httpolyglot";
 import path from "path";
 import * as mediasoup from "mediasoup";
+import https from "https";
 
 const app = express();
 
-const __dirname = path.resolve();
+import fs from "fs";
 
 app.get("/", (req, res) => {
   res.send("hello");
 });
 
-const httpsServer = httpolyglot.createServer({}, app);
+const options = {
+  key: fs.readFileSync("./certs/key.pem"),
+  cert: fs.readFileSync("./certs/cert.pem"),
+};
 
-httpsServer.listen(9000, "localhost", () => {
-  console.log("server listening on port 9000");
+const server = https.createServer(options, app);
+
+server.listen(9000, "0.0.0.0", () => {
+  console.log("HTTPS running on https://localhost:9000");
 });
 
-const io = new Server(httpsServer);
+const io = new Server(server, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST"],
+  },
+});
 
 let worker;
 let rooms = {}; // { roomName1: { Router, rooms: [ sicketId1, ... ] }, ...}
@@ -26,7 +37,6 @@ let peers = {}; // { socketId1: { roomName1, socket, transports = [id1, id2,] },
 let transports = []; // [ { socketId1, roomName1, transport, consumer }, ... ]
 let producers = []; // [ { socketId1, roomName1, producer, }, ... ]
 let consumers = []; // [ { socketId1, roomName1, consumer, }, ... ]
-
 
 const createWorker = async () => {
   const worker = await mediasoup.createWorker({
@@ -75,7 +85,7 @@ io.on("connection", async (socket) => {
   //codes of joining and create a new router
   ///////////////////
 
-  socket.on("joinRoom", async ({ roomName }, callback) => {
+  socket.on("joinRoom", async ({ roomName, name }, callback) => {
     const router1 = await createRoom(roomName, socket.id);
 
     peers[socket.id] = {
@@ -85,12 +95,13 @@ io.on("connection", async (socket) => {
       producers: [],
       consumers: [],
       peerDetails: {
-        name: "",
+        name,
         isAdmin: false, // Is this Peer the Admin?
       },
     };
     const rtpCapabilities = router1.rtpCapabilities;
 
+    console.log(name);
     callback({ rtpCapabilities });
   });
 
@@ -116,9 +127,46 @@ io.on("connection", async (socket) => {
       peers: [...peers, socketId],
     };
 
+    broadcastRoomPeers(roomName);
+
     return router1;
   };
 
+  socket.on("getRoomPeers", (callback) => {
+    const { roomName } = peers[socket.id];
+
+    const roomPeers = rooms[roomName]?.peers || [];
+
+    const data = roomPeers.map((socketId) => {
+      const p = peers[socketId];
+      return {
+        id: socketId,
+        name: p?.peerDetails?.name,
+        mic: p?.peerDetails?.mic ?? true,
+        camera: p?.peerDetails?.camera ?? true,
+      };
+    });
+
+    callback(data);
+  });
+
+  const broadcastRoomPeers = (roomName) => {
+    const roomPeers = rooms[roomName]?.peers || [];
+
+    const data = roomPeers.map((socketId) => {
+      const p = peers[socketId];
+      return {
+        id: socketId,
+        name: p?.peerDetails?.name,
+        mic: p?.peerDetails?.mic ?? true,
+        camera: p?.peerDetails?.camera ?? true,
+      };
+    });
+
+    roomPeers.forEach((socketId) => {
+      peers[socketId]?.socket.emit("room-peers", data);
+    });
+  };
   //////////////////////////////////////
   ///create transport
   ///////////////////
@@ -325,12 +373,27 @@ io.on("connection", async (socket) => {
 
           // from the consumer extract the following params
           // to send back to the Client
+          const producerData = producers.find(
+            (p) => p.producer.id === remoteProducerId,
+          );
+
+          const remoteSocketId = producerData?.socketId;
+          const remotePeer = peers[remoteSocketId];
+
           const params = {
             id: consumer.id,
             producerId: remoteProducerId,
             kind: consumer.kind,
             rtpParameters: consumer.rtpParameters,
             serverConsumerId: consumer.id,
+
+            peer: {
+              socketId: remoteSocketId,
+              name: remotePeer?.peerDetails?.name,
+              mic: remotePeer?.peerDetails?.mic ?? true,
+              camera: remotePeer?.peerDetails?.camera ?? true,
+              isAdmin: remotePeer?.peerDetails?.isAdmin ?? false,
+            },
           };
 
           // send the parameters to the client
