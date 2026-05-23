@@ -85,7 +85,7 @@ io.on("connection", async (socket) => {
   //codes of joining and create a new router
   ///////////////////
 
-  socket.on("joinRoom", async ({ roomName, name }, callback) => {
+  socket.on("joinRoom", async ({ roomName, name, mic, camera }, callback) => {
     const router1 = await createRoom(roomName, socket.id);
 
     peers[socket.id] = {
@@ -96,6 +96,8 @@ io.on("connection", async (socket) => {
       consumers: [],
       peerDetails: {
         name,
+        mic,
+        camera,
         isAdmin: false, // Is this Peer the Admin?
       },
     };
@@ -150,6 +152,20 @@ io.on("connection", async (socket) => {
     callback(data);
   });
 
+  socket.on(
+    "update-user-data",
+    ({ name, mic, camera }) => {
+      console.log("toggle", { name, mic, camera });
+      const { roomName } = peers[socket.id];
+      peers[socket.id].peerDetails = {
+        ...peers[socket.id].peerDetails,
+        name,
+        mic,
+        camera,
+      };
+      broadcastRoomPeers(roomName);
+    },
+  );
   const broadcastRoomPeers = (roomName) => {
     const roomPeers = rooms[roomName]?.peers || [];
 
@@ -454,7 +470,7 @@ const createWebRtcTransport = async (router) => {
         listenIps: [
           {
             ip: "0.0.0.0", // replace with relevant IP address
-            announcedIp: "192.168.1.20",
+            announcedIp: "172.30.20.71",
           },
         ],
         enableUdp: true,
